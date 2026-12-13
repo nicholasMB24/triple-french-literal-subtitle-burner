@@ -1,0 +1,4 @@
+# Glossary for Dungeon Meshi
+# French term = English term. Edit freely.
+Marcille = Marcille   # added by Claude
+Dunaire = Dunaire   # added by Claude

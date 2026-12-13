@@ -1,0 +1,24 @@
+# Glossary for Witch Hat Atelier
+# French term = English term. Edit freely.
+Ver-pinceau = brush buddy
+Coco = Coco   # added by Claude
+Tanar = Tanar   # added by Claude
+Kifri = Qifrey   # added by Claude
+Olugio = Olugio Evenold   # added by Claude
+Agott = Agott   # added by Claude
+Trissé = Tricera   # added by Claude
+Agathe = Agott   # added by Claude
+Alaïra = Alaira   # added by Claude
+Yini = Yini   # added by Claude
+Koukro = Kukro   # added by Claude
+Riri = Riri   # added by Claude
+Grotte du Serpent = Serpent's Cave   # added by Claude
+Isis = Isis   # added by Claude
+Karn = Karn   # added by Claude
+Tétia = Tetia   # added by Claude
+Tarta = Tartah   # added by Claude
+Nornoy = Mr. Nornoy   # added by Claude
+Mont Surréaliste = Mount Surreal   # added by Claude
+Forêt d'Ombre de Slistas = Slistas Shadow Forest   # added by Claude
+Jour de la Conjuration = Day of the Conjuration   # added by Claude
+Confrérie = Brotherhood of the Brim   # added by Claude
