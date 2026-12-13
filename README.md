@@ -1,4 +1,4 @@
-# Literal + natural subtitles for French dubs
+# Triple French Literal Subtitle Burner
 
 Turns a French-dubbed episode into an MKV with **four switchable subtitle tracks**, built from what is actually *said* in the dub:
 
