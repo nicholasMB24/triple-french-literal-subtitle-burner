@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Translation App</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 16px; color: #222; }
+    h1 { font-size: 1.4rem; margin-bottom: 4px; }
+    .lead { font-size: 0.88rem; color: #555; margin: 0 0 22px; line-height: 1.5; }
+    .card { border: 1px solid #e3e3e3; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+    label { font-size: 0.85rem; font-weight: 600; display: block; margin: 10px 0 4px; }
+    input[type="text"] { width: 100%; padding: 7px 9px; font-size: 0.9rem; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+    button { padding: 8px 18px; cursor: pointer; border-radius: 6px; border: 1px solid #2563eb; background: #2563eb; color: white; font-size: 0.9rem; }
+    button.secondary { background: none; color: #555; border-color: #ccc; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th { text-align: left; padding: 4px 8px; background: #f3f3f3; color: #555; font-weight: 600; }
+    td { padding: 6px 8px; border-bottom: 1px solid #eee; }
+    tr.track { cursor: pointer; }
+    tr.track:hover { background: #f0f6ff; }
+    tr.selected { background: #dbeafe; }
+    .hint { font-size: 0.78rem; color: #777; margin-top: 4px; }
+    .row { display: flex; gap: 10px; margin-top: 14px; }
+    .job { border: 1px solid #e3e3e3; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; }
+    .job.done { border-color: #86efac; background: #f0fdf4; }
+    .job.error { border-color: #fca5a5; background: #fef2f2; }
+    .job-title { font-weight: 600; font-size: 0.9rem; }
+    .job-msg { font-size: 0.8rem; color: #555; margin-top: 4px; }
+    .bar { height: 5px; background: #e5e7eb; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+    .bar > div { height: 100%; background: #3b82f6; transition: width 0.6s; }
+    .links a { display: inline-block; font-size: 0.82rem; margin: 8px 10px 0 0; color: #2563eb; }
+  </style>
+</head>
+<body>
+  <h1>Translation App</h1>
+  <p class="lead">
+    Upload an episode. Whisper listens to the French audio, Claude writes a literal and a natural
+    English line, and you get an MKV with four switchable subtitle tracks
+    (French + English, French + Literal, all three, French only). In VLC: Subtitle → Sub Track.
+  </p>
+
+  <div class="card" id="step-upload">
+    <label for="library">From your Learning French folder (no upload needed)</label>
+    <select id="library" style="width:100%;padding:6px;font-size:0.88rem"><option value="">Loading your library…</option></select>
+    <div class="row"><button id="library-btn" onclick="pickFromLibrary()">Use this episode</button></div>
+    <label for="file" style="margin-top:18px">Or upload a file from elsewhere (.mkv or .mp4)</label>
+    <input type="file" id="file" accept=".mkv,.mp4" />
+    <div class="row"><button id="upload-btn" class="secondary" onclick="upload()">Upload</button></div>
+  </div>
+
+  <div class="card" id="step-options" style="display:none">
+    <div class="job-title" id="opt-filename"></div>
+    <label>French audio track</label>
+    <table id="tracks"><thead><tr><th>#</th><th>Language</th><th>Codec</th><th>Channels</th><th>Title</th></tr></thead><tbody></tbody></table>
+    <div class="hint">Click a row to change it. The French track is picked for you if there is one.</div>
+    <label for="show">Show</label>
+    <input type="text" id="show" placeholder="e.g. Witch Hat Atelier" />
+    <div class="hint">Used for the names glossary (glossaries/&lt;show&gt;.txt), which you can edit.</div>
+    <div class="row">
+      <button id="queue-btn" onclick="addToQueue()" disabled>Add to queue</button>
+      <button class="secondary" onclick="resetUpload()">Cancel</button>
+    </div>
+  </div>
+
+  <div id="queue"></div>
+
+  <script>
+    const LABELS = {
+      pending: 'Waiting…', transcribing: 'Listening (voice isolation, Whisper, speakers)…',
+      segmenting: 'Making subtitle lines…', translating_subtitles: 'Translating with Claude…',
+      packaging: 'Building the MKV…',
+    };
+    let current = null;      // {uploadId, filename, tracks, audioIndex}
+    const queue = [];         // jobs waiting or running
+    let running = false;
+
+    async function loadLibrary() {
+      const sel = document.getElementById('library');
+      try {
+        const eps = await (await fetch('/api/library')).json();
+        sel.innerHTML = eps.length
+          ? '<option value="">Choose an episode…</option>' + eps.map(e => `<option value="${esc(e.path)}">${esc(e.path)}</option>`).join('')
+          : '<option value="">No episodes with French audio found in Learning French</option>';
+      } catch (_) { sel.innerHTML = '<option value="">Could not read the library</option>'; }
+    }
+    loadLibrary();
+
+    async function pickFromLibrary() {
+      const path = document.getElementById('library').value;
+      if (!path) { alert('Choose an episode first.'); return; }
+      const btn = document.getElementById('library-btn');
+      btn.disabled = true; btn.textContent = 'Reading tracks…';
+      try {
+        const res = await fetch('/api/library/inspect', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
+        const data = await res.json();
+        if (!res.ok) { alert('Could not open it: ' + (data.detail || res.statusText)); return; }
+        showOptions(data, path.split('/').pop());
+      } finally { btn.disabled = false; btn.textContent = 'Use this episode'; }
+    }
+
+    function showOptions(data, filename) {
+      current = { uploadId: data.upload_id, filename, tracks: data.audio_tracks,
+                  audioIndex: data.suggested_audio_index };
+      document.getElementById('show').value = data.suggested_show || '';
+      document.getElementById('opt-filename').textContent = filename;
+      renderTracks();
+      document.getElementById('step-upload').style.display = 'none';
+      document.getElementById('step-options').style.display = 'block';
+    }
+
+    async function upload() {
+      const file = document.getElementById('file').files[0];
+      if (!file) { alert('Choose a file first.'); return; }
+      const btn = document.getElementById('upload-btn');
+      btn.disabled = true; btn.textContent = 'Uploading…';
+      try {
+        const form = new FormData(); form.append('file', file);
+        const res = await fetch('/api/inspect', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!res.ok) { alert('Upload failed: ' + (data.detail || res.statusText)); return; }
+        showOptions(data, file.name);
+      } finally { btn.disabled = false; btn.textContent = 'Upload'; }
+    }
+
+    function renderTracks() {
+      const body = document.querySelector('#tracks tbody'); body.innerHTML = '';
+      for (const t of current.tracks) {
+        const tr = document.createElement('tr');
+        tr.className = 'track' + (t.audio_index === current.audioIndex ? ' selected' : '');
+        tr.innerHTML = `<td>${t.audio_index}</td><td>${esc(t.language)}</td><td>${esc(t.codec)}</td>` +
+                       `<td>${t.channels}</td><td>${esc(t.title || '—')}</td>`;
+        tr.onclick = () => { current.audioIndex = t.audio_index; renderTracks(); };
+        body.appendChild(tr);
+      }
+      document.getElementById('queue-btn').disabled = current.audioIndex === null;
+    }
+
+    function addToQueue() {
+      queue.push({ ...current, show: document.getElementById('show').value.trim(),
+                   status: 'pending', message: '', progress: null, jobId: null, links: [] });
+      resetUpload(); render();
+      if (!running) next();
+    }
+
+    function resetUpload() {
+      current = null;
+      document.getElementById('file').value = '';
+      document.getElementById('library').value = '';
+      document.getElementById('step-options').style.display = 'none';
+      document.getElementById('step-upload').style.display = 'block';
+    }
+
+    async function next() {
+      const job = queue.find(j => j.status === 'pending');
+      if (!job) { running = false; return; }
+      running = true; job.status = 'transcribing'; render();
+      try {
+        const res = await fetch('/api/start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ upload_id: job.uploadId, audio_index: job.audioIndex,
+                                 show: job.show, filename: job.filename }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || res.statusText);
+        job.jobId = data.job_id; poll(job);
+      } catch (e) { job.status = 'error'; job.message = e.message; render(); next(); }
+    }
+
+    function poll(job) {
+      const timer = setInterval(async () => {
+        try {
+          const data = await (await fetch(`/api/status/${job.jobId}`)).json();
+          job.status = data.status; job.message = data.message; job.progress = data.progress;
+          if (data.status === 'done') {
+            clearInterval(timer);
+            const stem = job.filename.replace(/\.[^.]+$/, '');
+            job.links = [
+              [`/api/download/video/${job.jobId}`, `Download MKV`, `${stem}_v6.mkv`],
+              [`/api/download/srt/${job.jobId}`, `French .srt`, `${stem}_fr.srt`],
+              [`/api/download/srt-en/${job.jobId}`, `English .srt`, `${stem}_en.srt`],
+            ];
+            render(); next();
+          } else if (data.status === 'error') { clearInterval(timer); render(); next(); }
+          else render();
+        } catch (_) { /* server busy: try again next tick */ }
+      }, 2000);
+    }
+
+    function render() {
+      const box = document.getElementById('queue'); box.innerHTML = '';
+      for (const j of queue) {
+        const div = document.createElement('div');
+        div.className = 'job ' + (j.status === 'done' ? 'done' : j.status === 'error' ? 'error' : '');
+        const msg = j.status === 'done' || j.status === 'error' ? j.message : (j.message || LABELS[j.status] || j.status);
+        div.innerHTML = `<div class="job-title">${esc(j.filename)}</div>` +
+          `<div class="job-msg">${esc(j.show ? j.show + ' · ' : '')}${esc(msg)}</div>` +
+          (j.progress != null && j.status !== 'done' && j.status !== 'error'
+            ? `<div class="bar"><div style="width:${j.progress}%"></div></div>` : '') +
+          (j.links.length ? `<div class="links">${j.links.map(([u, t, n]) => `<a href="${u}" download="${esc(n)}">${t}</a>`).join('')}</div>` : '');
+        box.appendChild(div);
+      }
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
