@@ -1,0 +1,13 @@
+fastapi==0.115.5
+uvicorn==0.32.1
+python-multipart==0.0.12
+requests==2.32.3
+yt-dlp
+anthropic
+python-dotenv
+# v6: speech-to-text with word timings and speaker detection.
+# whisperx pulls in faster-whisper, torch, torchaudio and pyannote.audio
+# at versions it is tested with, so they are not pinned here.
+whisperx
+# separates voices from music before Whisper (on by default; V6_ISOLATE_VOCALS=0 to skip)
+demucs
