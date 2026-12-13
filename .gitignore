@@ -1,0 +1,23 @@
+# secrets
+.env
+
+# your videos and anything made from them (copyrighted - never publish)
+Learning French/
+uploads/
+outputs/
+subtitles/
+temp/
+debug/
+tests/clips/
+tests/saved_transcripts/
+tests/output/
+tests/frames/
+
+# old code kept locally for reference
+archive/
+
+# Python / macOS
+venv/
+__pycache__/
+*.pyc
+.DS_Store
